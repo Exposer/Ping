@@ -12,21 +12,6 @@ struct ContentView: View {
 
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                TextField(t("IP 或域名", "IP or hostname"), text: $viewModel.target)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit { viewModel.start() }
-                    .disabled(viewModel.isRunning)
-
-                Menu(t("常用", "Presets")) {
-                    ForEach(presets, id: \.self) { preset in
-                        Button(preset) { viewModel.target = preset }
-                    }
-                }
-                .fixedSize()
-                .disabled(viewModel.isRunning)
-            }
-
-            HStack {
                 Stepper(
                     t("次数：", "Count: ") + (viewModel.isContinuous ? "∞" : "\(viewModel.count)"),
                     value: $viewModel.count,
@@ -41,7 +26,7 @@ struct ContentView: View {
                 Spacer()
 
                 Button(t("清空", "Clear")) { viewModel.clear() }
-                    .disabled(viewModel.isRunning || viewModel.lines.isEmpty)
+                    .disabled(viewModel.isRunning)
 
                 if viewModel.isRunning {
                     Button(t("停止", "Stop")) { viewModel.stop() }
@@ -49,7 +34,7 @@ struct ContentView: View {
                 } else {
                     Button(t("开始", "Start")) { viewModel.start() }
                         .keyboardShortcut(.defaultAction)
-                        .disabled(viewModel.target.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .disabled(!viewModel.hasAnyTarget)
                 }
             }
 
@@ -76,37 +61,43 @@ struct ContentView: View {
             }
             .disabled(viewModel.isRunning)
 
-            ScrollViewReader { proxy in
-                List(viewModel.lines) { line in
-                    Text(line.text(language))
-                        .font(.system(.body, design: .monospaced))
-                        .foregroundStyle(color(for: line.kind))
-                        .textSelection(.enabled)
-                        .id(line.id)
-                }
-                // Observe the last line's id, not the count: once `lines` hits its
-                // cap the count stops changing, so a count-based trigger would stop
-                // auto-scrolling in long continuous runs.
-                .onChange(of: viewModel.lines.last?.id) { _ in
-                    if let last = viewModel.lines.last {
-                        proxy.scrollTo(last.id, anchor: .bottom)
+            TabView(selection: $viewModel.selectedID) {
+                ForEach(Array(viewModel.sessions.enumerated()), id: \.element.id) { index, session in
+                    SessionView(session: session, language: language, presets: presets) {
+                        viewModel.start()
                     }
-                }
-            }
-            .overlay {
-                if viewModel.lines.isEmpty {
-                    Text(t("输入目标后点击「开始」", "Enter a target and click Start"))
-                        .foregroundStyle(.secondary)
+                        .tabItem {
+                            Text(session.target.isEmpty
+                                 ? t("目标 \(index + 1)", "Target \(index + 1)")
+                                 : session.target)
+                                .lineLimit(1)
+                        }
+                        .tag(session.id)
                 }
             }
         }
         .padding()
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            StatusBar(stats: viewModel.stats, language: language)
-        }
         .frame(minWidth: 660, minHeight: 380)
         .toolbar {
             ToolbarItemGroup {
+                Button {
+                    viewModel.addSession()
+                } label: {
+                    Label(t("添加目标", "Add target"), systemImage: "plus")
+                }
+                .help(t("添加一个目标标签页", "Add a target tab"))
+                .disabled(!viewModel.canAddSession)
+
+                Button {
+                    if let id = viewModel.selectedID {
+                        viewModel.removeSession(id)
+                    }
+                } label: {
+                    Label(t("移除目标", "Remove target"), systemImage: "minus")
+                }
+                .help(t("移除当前目标标签页", "Remove the current target tab"))
+                .disabled(!viewModel.canRemoveSession)
+
                 Picker(t("语言", "Language"), selection: $language) {
                     ForEach(Language.allCases) { option in
                         Text(option.name)
@@ -163,13 +154,5 @@ struct ContentView: View {
                 .frame(width: 40, alignment: .leading)
         }
         .help(help)
-    }
-
-    private func color(for kind: PingLine.Kind) -> Color {
-        switch kind {
-        case .info: return .primary
-        case .reply: return .green
-        case .failure: return .red
-        }
     }
 }

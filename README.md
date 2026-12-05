@@ -7,7 +7,8 @@ It sends real ICMP echo requests through an unprivileged datagram socket, so it 
 ## Features / 功能
 
 - Real ICMP ping with round-trip time, TTL and reply size per packet
-- Fixed count (1–100) or continuous (∞) mode
+- Multiple targets at once: one tab per target, each with its own output and stats
+- Fixed count (1–100) or continuous (∞) mode, shared across all tabs
 - Adjustable packet size, TTL, timeout and send interval
 - Reports "Time Exceeded" and "Unreachable" errors
 - Status bar: Sent, Received, Lost, Loss %, Min / Avg / Max / StdDev
@@ -44,8 +45,10 @@ swift Icon/make_icon.swift
 | Path | Purpose |
 | --- | --- |
 | `Sources/Ping/ICMPPinger.swift` | ICMP socket, packet building and parsing |
-| `Sources/Ping/PingViewModel.swift` | Ping loop, options, statistics |
+| `Sources/Ping/PingSession.swift` | One target's ping loop, output lines and stats |
+| `Sources/Ping/PingViewModel.swift` | Tab management, shared options, statistics |
 | `Sources/Ping/ContentView.swift` | Main window |
+| `Sources/Ping/SessionView.swift` | One target tab: target field, output, stats bar |
 | `Sources/Ping/StatusBar.swift` | Bottom statistics bar |
 | `Sources/Ping/Language.swift`, `Appearance.swift` | Language and color scheme |
 | `Icon/` | Icon generator and generated assets |
