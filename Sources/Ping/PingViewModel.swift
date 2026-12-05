@@ -22,13 +22,16 @@ struct PingOptions {
     var ttl = 64
     var timeout: TimeInterval = 2
     var interval: TimeInterval = 1
+    /// Fire a system notification once loss reaches this percentage; 0 disables alerts.
+    var alertLossPercent: Double = 0
 
     var clamped: PingOptions {
         PingOptions(
             payloadSize: payloadSize.clamped(to: Self.payloadSizeRange),
             ttl: ttl.clamped(to: Self.ttlRange),
             timeout: timeout.clamped(to: Self.timeoutRange),
-            interval: interval.clamped(to: Self.intervalRange)
+            interval: interval.clamped(to: Self.intervalRange),
+            alertLossPercent: alertLossPercent.clamped(to: 0...100)
         )
     }
 }

@@ -10,6 +10,7 @@ It sends real ICMP echo requests through an unprivileged datagram socket, so it 
 - Multiple targets at once: one tab per target, each with its own output and stats
 - Fixed count (1–100) or continuous (∞) mode, shared across all tabs
 - Adjustable packet size, TTL, timeout and send interval
+- Loss alert: system notification when packet loss crosses a threshold
 - Reports "Time Exceeded" and "Unreachable" errors
 - Status bar: Sent, Received, Lost, Loss %, Min / Avg / Max / StdDev
 - Light, dark and system appearance

@@ -1,4 +1,5 @@
 import Foundation
+@preconcurrency import UserNotifications
 
 /// One target's ping run: its own socket, output lines, and statistics.
 @MainActor
@@ -64,6 +65,15 @@ final class PingSession: ObservableObject, Identifiable {
         append(.info, "PING \(host) (\(pinger.ipAddress)): \(options.payloadSize) data bytes, ttl \(options.ttl)")
 
         var seq = 0
+        // Fire the loss notification at most once per run.
+        var alerted = false
+
+        func checkAlert() {
+            guard !alerted, options.alertLossPercent > 0,
+                  let loss = stats.lossPercent, loss >= options.alertLossPercent else { return }
+            alerted = true
+            notifyLoss(host: host, loss: loss)
+        }
 
         while limit.map({ seq < $0 }) ?? true {
             if Task.isCancelled { break }
@@ -96,6 +106,7 @@ final class PingSession: ObservableObject, Identifiable {
                 stats.addLoss()
                 // Show the sequence actually on the wire (UInt16), not the unbounded counter.
                 append(.failure) { "icmp_seq=\(sequence)\($0.pick("：", ": "))\(describe(error, in: $0))" }
+                checkAlert()
             }
 
             seq += 1
@@ -135,6 +146,20 @@ final class PingSession: ObservableObject, Identifiable {
         lines.append(PingLine(kind: kind, text: text))
         if lines.count > maxLines {
             lines.removeFirst(lines.count - maxLines)
+        }
+    }
+
+    /// Posts a system notification when loss crosses the configured threshold.
+    /// Authorization is requested on first use; a denied prompt simply stays silent.
+    private func notifyLoss(host: String, loss: Double) {
+        let t = Language.current.pick
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
+            guard granted else { return }
+            let content = UNMutableNotificationContent()
+            content.title = t("Ping 告警", "Ping alert")
+            content.body = "\(host): " + String(format: t("%.1f%% 丢包", "%.1f%% packet loss"), loss)
+            let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+            UNUserNotificationCenter.current().add(request, withCompletionHandler: nil)
         }
     }
 }

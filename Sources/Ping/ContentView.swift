@@ -58,6 +58,13 @@ struct ContentView: View {
                                 help: t("两次发送之间的间隔", "Time between sending packets"))
                     Button(t("恢复默认", "Reset")) { viewModel.options = PingOptions() }
                 }
+                GridRow {
+                    optionField(t("告警丢包率", "Alert loss"), value: $viewModel.options.alertLossPercent,
+                                in: 0...100, step: 5, unit: "%",
+                                help: t("丢包率达到此百分比时发送系统通知（每次运行最多一次），0 表示关闭",
+                                        "Send a system notification when loss reaches this percentage (once per run); 0 disables alerts"))
+                    Spacer()
+                }
             }
             .disabled(viewModel.isRunning)
 
