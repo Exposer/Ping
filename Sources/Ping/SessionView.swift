@@ -1,4 +1,6 @@
 import SwiftUI
+import AppKit
+import UniformTypeIdentifiers
 
 /// One target tab: target field, output lines, and its own statistics bar.
 struct SessionView: View {
@@ -7,6 +9,8 @@ struct SessionView: View {
     let presets: [String]
     /// Called when the target field is submitted (Return), same as the Start button.
     let onSubmit: () -> Void
+
+    @State private var copied = false
 
     var body: some View {
         let t = language.pick
@@ -25,6 +29,19 @@ struct SessionView: View {
                 }
                 .fixedSize()
                 .disabled(session.isRunning)
+
+                Button(action: copyAll) {
+                    Label(t("复制全部", "Copy all"),
+                          systemImage: copied ? "checkmark" : "doc.on.doc")
+                }
+                .help(t("把本标签页的全部输出复制到剪贴板", "Copy all output of this tab to the clipboard"))
+                .disabled(session.lines.isEmpty)
+
+                Button(action: saveLog) {
+                    Label(t("保存", "Save"), systemImage: "square.and.arrow.down")
+                }
+                .help(t("把本标签页的全部输出保存为文本文件", "Save all output of this tab to a text file"))
+                .disabled(session.lines.isEmpty)
             }
 
             ScrollViewReader { proxy in
@@ -55,6 +72,51 @@ struct SessionView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             StatusBar(stats: session.stats, language: language)
         }
+    }
+
+    // MARK: - Export
+
+    /// All output lines rendered in the current language, one per line.
+    private var plainText: String {
+        session.lines.map { $0.text(language) }.joined(separator: "\n")
+    }
+
+    private func copyAll() {
+        let text = plainText
+        guard !text.isEmpty else { return }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+        copied = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
+    }
+
+    private func saveLog() {
+        let t = language.pick
+        let text = plainText
+        guard !text.isEmpty else { return }
+
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [UTType.plainText]
+        panel.nameFieldStringValue = "ping-\(safeFileName(session.target)).txt"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        do {
+            try text.write(to: url, atomically: true, encoding: .utf8)
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = t("保存失败", "Save failed")
+            alert.informativeText = error.localizedDescription
+            alert.runModal()
+        }
+    }
+
+    /// Target text made safe for a filename (macOS forbids `:` and `/`).
+    private func safeFileName(_ target: String) -> String {
+        let trimmed = target.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleaned = trimmed.replacingOccurrences(of: ":", with: "-")
+            .replacingOccurrences(of: "/", with: "-")
+        return cleaned.isEmpty ? "log" : cleaned
     }
 
     private func color(for kind: PingLine.Kind) -> Color {
