@@ -84,7 +84,10 @@ struct ContentView: View {
                         .textSelection(.enabled)
                         .id(line.id)
                 }
-                .onChange(of: viewModel.lines.count) { _ in
+                // Observe the last line's id, not the count: once `lines` hits its
+                // cap the count stops changing, so a count-based trigger would stop
+                // auto-scrolling in long continuous runs.
+                .onChange(of: viewModel.lines.last?.id) { _ in
                     if let last = viewModel.lines.last {
                         proxy.scrollTo(last.id, anchor: .bottom)
                     }
