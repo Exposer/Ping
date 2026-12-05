@@ -125,6 +125,11 @@ final class PingViewModel: ObservableObject {
             return
         }
 
+        // Resolving a hostname can block for seconds and ignore cancellation; if Stop
+        // arrived while that was happening, don't print a PING header for a run that
+        // never sent anything.
+        if Task.isCancelled { return }
+
         append(.info, "PING \(host) (\(pinger.ipAddress)): \(options.payloadSize) data bytes, ttl \(options.ttl)")
 
         var seq = 0
@@ -154,11 +159,12 @@ final class PingViewModel: ObservableObject {
                 stats.addReply(reply.rtt)
                 append(.reply, String(
                     format: "%d bytes from %@: icmp_seq=%d ttl=%d time=%.3f ms",
-                    reply.bytes, pinger.ipAddress, seq, reply.ttl, reply.rtt
+                    reply.bytes, pinger.ipAddress, Int(sequence), reply.ttl, reply.rtt
                 ))
             case .failure(let error):
                 stats.addLoss()
-                append(.failure) { "icmp_seq=\(seq)\($0.pick("：", ": "))\(describe(error, in: $0))" }
+                // Show the sequence actually on the wire (UInt16), not the unbounded counter.
+                append(.failure) { "icmp_seq=\(sequence)\($0.pick("：", ": "))\(describe(error, in: $0))" }
             }
 
             seq += 1
