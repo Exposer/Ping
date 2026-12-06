@@ -7,8 +7,22 @@ struct PingLine: Identifiable {
 
     let id = UUID()
     let kind: Kind
+    /// Wall-clock time of the event, captured when the line is created.
+    let date = Date()
     /// Rendered at display time, so switching language also updates existing lines.
     let text: (Language) -> String
+
+    /// The line with a timestamp prefix, for logs and clipboard export.
+    func renderedText(language: Language) -> String {
+        "[\(PingLine.timestampFormatter.string(from: date))] " + text(language)
+    }
+
+    /// Shared formatter so exported lines use the same timestamp format.
+    static let timestampFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm:ss.SSS"
+        return formatter
+    }()
 }
 
 struct PingOptions {
