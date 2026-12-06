@@ -77,8 +77,10 @@ struct SessionView: View {
     // MARK: - Export
 
     /// All output lines rendered in the current language, one per line.
+    /// Each line carries a timestamp: the on-screen text omits times, so an
+    /// exported log would otherwise have no timing information.
     private var plainText: String {
-        session.lines.map { $0.text(language) }.joined(separator: "\n")
+        session.lines.map { $0.renderedText(language: language) }.joined(separator: "\n")
     }
 
     private func copyAll() {
