@@ -21,7 +21,10 @@ struct PingApp: App {
     }
 
     var body: some Scene {
-        WindowGroup("Ping") {
+        // `Window` instead of `WindowGroup`: a second window would be a fully
+        // independent instance (its own view model and sessions), which
+        // contradicts the single-window design.
+        Window("Ping", id: "main") {
             ContentView()
         }
     }

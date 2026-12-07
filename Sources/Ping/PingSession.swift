@@ -51,7 +51,9 @@ final class PingSession: ObservableObject, Identifiable {
     private func run(host: String, limit: Int?, options: PingOptions) async {
         let pinger: ICMPPinger
         do {
-            pinger = try await Task.detached { try ICMPPinger(host: host, ttl: options.ttl) }.value
+            pinger = try await Task.detached {
+                try ICMPPinger(host: host, ttl: options.ttl, payloadSize: options.payloadSize)
+            }.value
         } catch {
             append(.failure) { describe(error, in: $0) }
             return
@@ -82,7 +84,7 @@ final class PingSession: ObservableObject, Identifiable {
             let started = DispatchTime.now()
             let ping = Task.detached {
                 Result {
-                    try pinger.ping(sequence: sequence, payloadSize: options.payloadSize, timeout: options.timeout)
+                    try pinger.ping(sequence: sequence, timeout: options.timeout)
                 }
             }
             // A detached task doesn't inherit cancellation, so pass Stop on to it.

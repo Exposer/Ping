@@ -113,11 +113,14 @@ struct SessionView: View {
         }
     }
 
-    /// Target text made safe for a filename (macOS forbids `:` and `/`).
+    /// Target text made safe for a filename (macOS forbids `:` and `/`, and
+    /// control characters would corrupt the name).
     private func safeFileName(_ target: String) -> String {
-        let trimmed = target.trimmingCharacters(in: .whitespacesAndNewlines)
-        let cleaned = trimmed.replacingOccurrences(of: ":", with: "-")
-            .replacingOccurrences(of: "/", with: "-")
+        let scalars = target.unicodeScalars.filter { scalar in
+            !CharacterSet.controlCharacters.contains(scalar) && scalar != ":" && scalar != "/"
+        }
+        let cleaned = String(String.UnicodeScalarView(scalars))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         return cleaned.isEmpty ? "log" : cleaned
     }
 

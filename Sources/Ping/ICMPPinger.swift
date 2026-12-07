@@ -58,8 +58,13 @@ final class ICMPPinger: @unchecked Sendable {
     private let address: sockaddr_in
     private let fd: Int32
     private let identifier = UInt16.random(in: 1...UInt16.max)
+    /// Echo request with the payload filled in; each ping only rewrites the
+    /// sequence bytes and checksum instead of rebuilding the whole packet.
+    private let requestTemplate: [UInt8]
+    /// Reused receive buffer: largest reply plus room for the IPv4 header.
+    private let receiveBuffer: [UInt8]
 
-    init(host: String, ttl: Int) throws {
+    init(host: String, ttl: Int, payloadSize: Int) throws {
         self.host = host
         address = try Self.resolve(host)
         ipAddress = Self.string(from: address.sin_addr)
@@ -68,25 +73,36 @@ final class ICMPPinger: @unchecked Sendable {
         guard fd >= 0 else { throw PingError.socketFailed(errno) }
 
         var ttlValue = Int32(ttl)
-        // Room for the largest echo request and reply (plus IP header).
-        var bufferSize = Int32(Self.maxPayloadSize + 8 + 60)
-        guard
-            setsockopt(fd, IPPROTO_IP, IP_TTL, &ttlValue, socklen_t(MemoryLayout<Int32>.size)) == 0,
-            setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &bufferSize, socklen_t(MemoryLayout<Int32>.size)) == 0,
-            setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &bufferSize, socklen_t(MemoryLayout<Int32>.size)) == 0
-        else {
+        guard setsockopt(fd, IPPROTO_IP, IP_TTL, &ttlValue, socklen_t(MemoryLayout<Int32>.size)) == 0 else {
             let code = errno
             close(fd)
             throw PingError.socketFailed(code)
         }
+
+        // Buffer sizes are pure optimization: a refused request must not kill
+        // an otherwise working socket.
+        var bufferSize = Int32(Self.maxPayloadSize + 8 + 60)
+        setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &bufferSize, socklen_t(MemoryLayout<Int32>.size))
+        setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &bufferSize, socklen_t(MemoryLayout<Int32>.size))
+
+        requestTemplate = Self.makeEchoRequest(identifier: identifier, sequence: 0, payloadSize: payloadSize)
+        receiveBuffer = [UInt8](repeating: 0, count: 8 + payloadSize + 60)
     }
 
     deinit {
         close(fd)
     }
 
-    func ping(sequence: UInt16, payloadSize: Int, timeout: TimeInterval) throws -> PingReply {
-        let packet = makeEchoRequest(sequence: sequence, payloadSize: payloadSize)
+    func ping(sequence: UInt16, timeout: TimeInterval) throws -> PingReply {
+        var packet = requestTemplate
+        packet[2] = 0
+        packet[3] = 0 // The checksum field must be zero while summing.
+        packet[6] = UInt8(sequence >> 8)
+        packet[7] = UInt8(sequence & 0xFF)
+        let sum = Self.checksum(packet)
+        packet[2] = UInt8(sum >> 8)
+        packet[3] = UInt8(sum & 0xFF)
+
         let start = DispatchTime.now()
 
         var target = address
@@ -98,7 +114,8 @@ final class ICMPPinger: @unchecked Sendable {
         guard sent == packet.count else { throw PingError.sendFailed(errno) }
 
         let deadline = start.uptimeNanoseconds + UInt64(timeout * 1_000_000_000)
-        var buffer = [UInt8](repeating: 0, count: packet.count + 60)
+        // Safe to reuse in place: pings on one pinger run strictly sequentially.
+        var buffer = receiveBuffer
 
         while true {
             // Cancellation can't interrupt poll, so wait in short slices and check in between.
@@ -118,9 +135,11 @@ final class ICMPPinger: @unchecked Sendable {
 
             var source = sockaddr_in()
             var sourceLength = socklen_t(MemoryLayout<sockaddr_in>.size)
-            let count = withUnsafeMutablePointer(to: &source) { pointer in
-                pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                    recvfrom(fd, &buffer, buffer.count, 0, $0, &sourceLength)
+            let count = buffer.withUnsafeMutableBufferPointer { recv in
+                withUnsafeMutablePointer(to: &source) { pointer in
+                    pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                        recvfrom(fd, recv.baseAddress, recv.count, 0, $0, &sourceLength)
+                    }
                 }
             }
             if count < 0 {
@@ -140,7 +159,11 @@ final class ICMPPinger: @unchecked Sendable {
             let type = buffer[offset]
             switch type {
             case 0: // Echo Reply
-                guard readID(buffer, at: offset), readSequence(buffer, at: offset) == sequence else { continue }
+                // Concurrent pingers pick identifiers at random and two can
+                // collide; only accept replies that actually came from the host
+                // we pinged.
+                guard source.sin_addr.s_addr == address.sin_addr.s_addr,
+                      readID(buffer, at: offset), readSequence(buffer, at: offset) == sequence else { continue }
                 let elapsed = DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds
                 return PingReply(
                     sequence: Int(sequence),
@@ -178,7 +201,7 @@ final class ICMPPinger: @unchecked Sendable {
         UInt16(buffer[offset + 6]) << 8 | UInt16(buffer[offset + 7])
     }
 
-    private func makeEchoRequest(sequence: UInt16, payloadSize: Int) -> [UInt8] {
+    private static func makeEchoRequest(identifier: UInt16, sequence: UInt16, payloadSize: Int) -> [UInt8] {
         var packet = [UInt8](repeating: 0, count: 8 + payloadSize)
         packet[0] = 8 // Echo Request
         packet[4] = UInt8(identifier >> 8)
