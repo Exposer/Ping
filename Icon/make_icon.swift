@@ -64,9 +64,10 @@ func writePNG(_ image: CGImage, to url: URL) {
     guard CGImageDestinationFinalize(dest) else { fatalError("无法写入 \(url.path)") }
 }
 
-let iconset = FileManager.default.temporaryDirectory.appendingPathComponent("AppIcon.iconset")
-try? FileManager.default.removeItem(at: iconset)
+let iconset = FileManager.default.temporaryDirectory
+    .appendingPathComponent("AppIcon-\(UUID().uuidString).iconset")
 try FileManager.default.createDirectory(at: iconset, withIntermediateDirectories: true)
+defer { try? FileManager.default.removeItem(at: iconset) }
 
 for points in [16, 32, 128, 256, 512] {
     writePNG(renderIcon(size: points), to: iconset.appendingPathComponent("icon_\(points)x\(points).png"))

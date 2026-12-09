@@ -160,7 +160,8 @@ final class ICMPPinger: @unchecked Sendable {
                 // Concurrent pingers pick identifiers at random and two can
                 // collide; only accept replies that actually came from the host
                 // we pinged.
-                guard source.sin_addr.s_addr == address.sin_addr.s_addr,
+                guard receiveBuffer[offset + 1] == 0,
+                      source.sin_addr.s_addr == address.sin_addr.s_addr,
                       readID(receiveBuffer, at: offset),
                       readSequence(receiveBuffer, at: offset) == sequence else { continue }
                 let elapsed = DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds
@@ -175,8 +176,15 @@ final class ICMPPinger: @unchecked Sendable {
                 // These quote the original IP header plus the first 8 bytes of our request.
                 let inner = offset + 8
                 guard count >= inner + 20, receiveBuffer[inner] >> 4 == 4 else { continue }
-                let quoted = inner + Int(receiveBuffer[inner] & 0x0F) * 4
-                guard count >= quoted + 8, receiveBuffer[quoted] == 8,
+                let innerHeaderLength = Int(receiveBuffer[inner] & 0x0F) * 4
+                guard innerHeaderLength >= 20,
+                      count >= inner + innerHeaderLength + 8,
+                      receiveBuffer[inner + 9] == 1, // ICMP
+                      readIPv4Address(receiveBuffer, at: inner + 16) == UInt32(bigEndian: address.sin_addr.s_addr)
+                else { continue }
+
+                let quoted = inner + innerHeaderLength
+                guard receiveBuffer[quoted] == 8, receiveBuffer[quoted + 1] == 0,
                       readID(receiveBuffer, at: quoted), readSequence(receiveBuffer, at: quoted) == sequence
                 else { continue }
 
@@ -198,6 +206,13 @@ final class ICMPPinger: @unchecked Sendable {
 
     private func readSequence(_ buffer: [UInt8], at offset: Int) -> UInt16 {
         UInt16(buffer[offset + 6]) << 8 | UInt16(buffer[offset + 7])
+    }
+
+    private func readIPv4Address(_ buffer: [UInt8], at offset: Int) -> UInt32 {
+        UInt32(buffer[offset]) << 24
+            | UInt32(buffer[offset + 1]) << 16
+            | UInt32(buffer[offset + 2]) << 8
+            | UInt32(buffer[offset + 3])
     }
 
     private static func makeEchoRequest(identifier: UInt16, sequence: UInt16, payloadSize: Int) -> [UInt8] {

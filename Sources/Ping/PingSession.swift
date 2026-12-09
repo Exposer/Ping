@@ -74,12 +74,13 @@ final class PingSession: ObservableObject, Identifiable {
         var seq = 0
         // Fire the loss notification at most once per run.
         var alerted = false
+        var alertTask: Task<Void, Never>?
 
         func checkAlert() {
             guard !alerted, options.alertLossPercent > 0,
                   let loss = stats.lossPercent, loss >= options.alertLossPercent else { return }
             alerted = true
-            LossNotifier.post(host: host, loss: loss)
+            alertTask = LossNotifier.post(host: host, loss: loss)
         }
 
         while limit.map({ seq < $0 }) ?? true {
@@ -103,6 +104,7 @@ final class PingSession: ObservableObject, Identifiable {
             // so it counts as lost, the way ping's own summary reports it.
             if case .failure(let error) = result, error is CancellationError {
                 stats.addLoss()
+                checkAlert()
                 break
             }
 
@@ -130,6 +132,7 @@ final class PingSession: ObservableObject, Identifiable {
             }
         }
 
+        alertTask?.cancel()
         appendSummary(host: host)
     }
 
@@ -164,25 +167,48 @@ final class PingSession: ObservableObject, Identifiable {
 /// Loss alert notifications.
 @MainActor
 private enum LossNotifier {
-    private static var hasRequestedAuthorization = false
+    private static var authorizationTask: Task<Bool, Never>?
+    private static var isAuthorized: Bool?
 
     /// Asks for notification permission once, when a run with alerts enabled
     /// starts. A denied prompt simply stays silent. Unbundled runs (plain
     /// `swift run`) have no notification center and skip alerts entirely.
     static func requestAuthorization() {
-        guard !hasRequestedAuthorization, Bundle.main.bundleIdentifier != nil else { return }
-        hasRequestedAuthorization = true
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        guard authorizationTask == nil, Bundle.main.bundleIdentifier != nil else { return }
+        authorizationTask = Task {
+            do {
+                let granted = try await UNUserNotificationCenter.current()
+                    .requestAuthorization(options: [.alert, .sound])
+                isAuthorized = granted
+                return granted
+            } catch {
+                isAuthorized = false
+                return false
+            }
+        }
     }
 
-    static func post(host: String, loss: Double) {
-        guard Bundle.main.bundleIdentifier != nil else { return }
+    static func post(host: String, loss: Double) -> Task<Void, Never>? {
+        guard Bundle.main.bundleIdentifier != nil else { return nil }
+        requestAuthorization()
+
         let t = Language.current.pick
         let content = UNMutableNotificationContent()
         content.title = t("Ping 告警", "Ping alert")
         content.body = "\(host): " + String(format: t("%.1f%% 丢包", "%.1f%% packet loss"), loss)
         let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
-        UNUserNotificationCenter.current().add(request, withCompletionHandler: nil)
+        let center = UNUserNotificationCenter.current()
+
+        if let isAuthorized {
+            if isAuthorized { center.add(request, withCompletionHandler: nil) }
+            return nil
+        }
+
+        guard let authorizationTask else { return nil }
+        return Task {
+            guard await authorizationTask.value, !Task.isCancelled else { return }
+            try? await center.add(request)
+        }
     }
 }
 

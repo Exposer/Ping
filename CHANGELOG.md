@@ -13,8 +13,12 @@ All notable changes to this project are documented here.
   **统计包含在途数据包** — 等待回包时按停止，该包现在会计为已发送（因而计为丢失），与 `ping` 自身的统计一致；此前它不会计入总数。
 - **Loss alerts on time and visible** — notification permission is requested when a run with alerts enabled starts, not when the first alert fires, so the alert is no longer delayed by the prompt and a late grant can't post it after the run ended. Alerts also show as banners while the app is frontmost, which they previously did not.
   **丢包告警及时可见** — 通知权限在开启告警的运行开始时申请，而不是在第一次告警时才申请，告警不再被授权弹窗拖延，运行结束后才授权的通知也不会迟到。应用在前台时告警也会显示横幅，此前不会。
-- **ICMP reply source check** — Echo replies are now matched against the pinged host's address, so a random ICMP identifier collision between concurrent target tabs can no longer attribute another host's reply to this run and skew loss/RTT statistics.
-  **回包源地址校验** — Echo Reply 现在会与目标地址比对，多标签页并发时随机 ICMP identifier 碰撞不会再把他机的回包计入本次运行，丢包率/RTT 统计不再被污染。
+- **ICMP reply source check** — Echo replies are now matched against the pinged host's address, so a random ICMP identifier collision between concurrent target tabs can no longer attribute another host's reply to this run and skew loss/RTT statistics. ICMP errors are also matched against the quoted packet's protocol and destination, and malformed Echo Reply codes are ignored.
+  **ICMP 回包校验** — Echo Reply 会与目标地址比对，ICMP 错误也会校验原始数据包的协议和目标地址，并忽略无效的 Echo Reply code，避免并发目标间 identifier 碰撞污染统计。
+- **Session controls while running** — Adding a target is disabled during a run, so a newly created tab cannot appear idle while the other targets are pinging.
+  **运行期间的标签控制** — 运行中禁用添加目标，避免其他目标正在 ping 时新建的标签页处于空闲状态。
+- **Loss alert authorization race** — Alerts now wait for the permission decision before delivery and are canceled when the run ends, avoiding both missed alerts and late notifications. A stopped in-flight packet can trigger the configured threshold as it is counted as loss.
+  **丢包告警授权时序** — 通知会等待授权结果后再发送，并在运行结束时取消，避免告警丢失或延迟到达；停止时计为丢失的在途数据包也会检查阈值。
 - **Non-fatal socket buffer options** — `SO_SNDBUF`/`SO_RCVBUF` failures no longer abort a run; only `IP_TTL` is required for a working socket.
   **socket 缓冲区选项不再致命** — `SO_SNDBUF`/`SO_RCVBUF` 设置失败不再导致 ping 失败，仅 `IP_TTL` 失败才报错。
 - **Checksum field zeroed before summing** — when rewriting a prebuilt request, the checksum field is cleared first, as the checksum algorithm requires.

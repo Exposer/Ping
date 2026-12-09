@@ -111,7 +111,7 @@ final class PingViewModel: ObservableObject {
         addSession()
     }
 
-    var canAddSession: Bool { sessions.count < Self.maxSessions }
+    var canAddSession: Bool { !isRunning && sessions.count < Self.maxSessions }
     var canRemoveSession: Bool { sessions.count > 1 }
     var hasAnyTarget: Bool {
         sessions.contains { !$0.target.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
