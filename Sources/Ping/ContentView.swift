@@ -84,7 +84,7 @@ struct ContentView: View {
             }
         }
         .padding()
-        .frame(minWidth: 660, minHeight: 380)
+        .frame(minWidth: 700, minHeight: 380)
         .toolbar {
             ToolbarItemGroup {
                 Button {

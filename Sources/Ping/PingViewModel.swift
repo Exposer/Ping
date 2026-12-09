@@ -103,6 +103,9 @@ final class PingViewModel: ObservableObject {
     @Published var isContinuous = false
     @Published var options = PingOptions()
     @Published private(set) var isRunning = false
+    /// Bumped by every start and stop. A session start queued for an older run
+    /// must not begin pinging once Stop has been pressed.
+    private var runToken = 0
 
     init() {
         addSession()
@@ -138,12 +141,14 @@ final class PingViewModel: ObservableObject {
         let limit = isContinuous ? nil : count
         let options = self.options
         isRunning = true
+        runToken += 1
+        let token = runToken
 
         Task {
             await withTaskGroup(of: Void.self) { group in
                 for session in sessions {
                     group.addTask {
-                        await session.start(options: options, limit: limit)
+                        await self.runSession(session, options: options, limit: limit, token: token)
                     }
                 }
             }
@@ -151,7 +156,17 @@ final class PingViewModel: ObservableObject {
         }
     }
 
+    /// Starts a session for the run identified by `token`, unless that run has
+    /// already been stopped or the session has been removed meanwhile: the
+    /// group's tasks can begin after the user pressed Stop or closed a tab.
+    private func runSession(_ session: PingSession, options: PingOptions, limit: Int?,
+                            token: Int) async {
+        guard runToken == token, sessions.contains(where: { $0 === session }) else { return }
+        await session.start(options: options, limit: limit)
+    }
+
     func stop() {
+        runToken += 1
         for session in sessions {
             session.stop()
         }

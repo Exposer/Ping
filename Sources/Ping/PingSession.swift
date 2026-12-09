@@ -64,6 +64,11 @@ final class PingSession: ObservableObject, Identifiable {
         // never sent anything.
         if Task.isCancelled { return }
 
+        // Ask for notification permission before the first alert can fire, not when
+        // one does: the prompt would otherwise delay the alert, and a grant given
+        // after the run ended would post it late.
+        if options.alertLossPercent > 0 { LossNotifier.requestAuthorization() }
+
         append(.info, "PING \(host) (\(pinger.ipAddress)): \(options.payloadSize) data bytes, ttl \(options.ttl)")
 
         var seq = 0
@@ -74,7 +79,7 @@ final class PingSession: ObservableObject, Identifiable {
             guard !alerted, options.alertLossPercent > 0,
                   let loss = stats.lossPercent, loss >= options.alertLossPercent else { return }
             alerted = true
-            notifyLoss(host: host, loss: loss)
+            LossNotifier.post(host: host, loss: loss)
         }
 
         while limit.map({ seq < $0 }) ?? true {
@@ -94,8 +99,12 @@ final class PingSession: ObservableObject, Identifiable {
                 ping.cancel()
             }
 
-            // Stopped while waiting for this reply: don't count it as lost.
-            if case .failure(let error) = result, error is CancellationError { break }
+            // Stopped while waiting for this reply: the packet was already sent,
+            // so it counts as lost, the way ping's own summary reports it.
+            if case .failure(let error) = result, error is CancellationError {
+                stats.addLoss()
+                break
+            }
 
             switch result {
             case .success(let reply):
@@ -150,19 +159,30 @@ final class PingSession: ObservableObject, Identifiable {
             lines.removeFirst(lines.count - maxLines)
         }
     }
+}
 
-    /// Posts a system notification when loss crosses the configured threshold.
-    /// Authorization is requested on first use; a denied prompt simply stays silent.
-    private func notifyLoss(host: String, loss: Double) {
+/// Loss alert notifications.
+@MainActor
+private enum LossNotifier {
+    private static var hasRequestedAuthorization = false
+
+    /// Asks for notification permission once, when a run with alerts enabled
+    /// starts. A denied prompt simply stays silent. Unbundled runs (plain
+    /// `swift run`) have no notification center and skip alerts entirely.
+    static func requestAuthorization() {
+        guard !hasRequestedAuthorization, Bundle.main.bundleIdentifier != nil else { return }
+        hasRequestedAuthorization = true
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+    }
+
+    static func post(host: String, loss: Double) {
+        guard Bundle.main.bundleIdentifier != nil else { return }
         let t = Language.current.pick
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
-            guard granted else { return }
-            let content = UNMutableNotificationContent()
-            content.title = t("Ping 告警", "Ping alert")
-            content.body = "\(host): " + String(format: t("%.1f%% 丢包", "%.1f%% packet loss"), loss)
-            let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
-            UNUserNotificationCenter.current().add(request, withCompletionHandler: nil)
-        }
+        let content = UNMutableNotificationContent()
+        content.title = t("Ping 告警", "Ping alert")
+        content.body = "\(host): " + String(format: t("%.1f%% 丢包", "%.1f%% packet loss"), loss)
+        let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(request, withCompletionHandler: nil)
     }
 }
 

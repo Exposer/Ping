@@ -44,7 +44,8 @@ enum PingError: LocalizedError {
 }
 
 /// Sends ICMP Echo Requests over an unprivileged SOCK_DGRAM socket (IPv4 only).
-/// `ping` blocks, so call it off the main thread, one call at a time.
+/// `ping` blocks, so call it off the main thread. Its request and receive
+/// buffers are reused in place, so a pinger must be used by one ping at a time.
 /// Cancelling the task it runs in makes it throw `CancellationError` promptly.
 final class ICMPPinger: @unchecked Sendable {
     /// Largest payload an IPv4 datagram can carry after the 20-byte IP and 8-byte ICMP headers.
@@ -60,9 +61,9 @@ final class ICMPPinger: @unchecked Sendable {
     private let identifier = UInt16.random(in: 1...UInt16.max)
     /// Echo request with the payload filled in; each ping only rewrites the
     /// sequence bytes and checksum instead of rebuilding the whole packet.
-    private let requestTemplate: [UInt8]
+    private var request: [UInt8]
     /// Reused receive buffer: largest reply plus room for the IPv4 header.
-    private let receiveBuffer: [UInt8]
+    private var receiveBuffer: [UInt8]
 
     init(host: String, ttl: Int, payloadSize: Int) throws {
         self.host = host
@@ -85,7 +86,7 @@ final class ICMPPinger: @unchecked Sendable {
         setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &bufferSize, socklen_t(MemoryLayout<Int32>.size))
         setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &bufferSize, socklen_t(MemoryLayout<Int32>.size))
 
-        requestTemplate = Self.makeEchoRequest(identifier: identifier, sequence: 0, payloadSize: payloadSize)
+        request = Self.makeEchoRequest(identifier: identifier, sequence: 0, payloadSize: payloadSize)
         receiveBuffer = [UInt8](repeating: 0, count: 8 + payloadSize + 60)
     }
 
@@ -94,28 +95,25 @@ final class ICMPPinger: @unchecked Sendable {
     }
 
     func ping(sequence: UInt16, timeout: TimeInterval) throws -> PingReply {
-        var packet = requestTemplate
-        packet[2] = 0
-        packet[3] = 0 // The checksum field must be zero while summing.
-        packet[6] = UInt8(sequence >> 8)
-        packet[7] = UInt8(sequence & 0xFF)
-        let sum = Self.checksum(packet)
-        packet[2] = UInt8(sum >> 8)
-        packet[3] = UInt8(sum & 0xFF)
+        request[2] = 0
+        request[3] = 0 // The checksum field must be zero while summing.
+        request[6] = UInt8(sequence >> 8)
+        request[7] = UInt8(sequence & 0xFF)
+        let sum = Self.checksum(request)
+        request[2] = UInt8(sum >> 8)
+        request[3] = UInt8(sum & 0xFF)
 
         let start = DispatchTime.now()
 
         var target = address
         let sent = withUnsafePointer(to: &target) { pointer in
             pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                sendto(fd, packet, packet.count, 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                sendto(fd, request, request.count, 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
             }
         }
-        guard sent == packet.count else { throw PingError.sendFailed(errno) }
+        guard sent == request.count else { throw PingError.sendFailed(errno) }
 
         let deadline = start.uptimeNanoseconds + UInt64(timeout * 1_000_000_000)
-        // Safe to reuse in place: pings on one pinger run strictly sequentially.
-        var buffer = receiveBuffer
 
         while true {
             // Cancellation can't interrupt poll, so wait in short slices and check in between.
@@ -135,10 +133,10 @@ final class ICMPPinger: @unchecked Sendable {
 
             var source = sockaddr_in()
             var sourceLength = socklen_t(MemoryLayout<sockaddr_in>.size)
-            let count = buffer.withUnsafeMutableBufferPointer { recv in
+            let count = receiveBuffer.withUnsafeMutableBufferPointer { receive in
                 withUnsafeMutablePointer(to: &source) { pointer in
                     pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                        recvfrom(fd, recv.baseAddress, recv.count, 0, $0, &sourceLength)
+                        recvfrom(fd, receive.baseAddress, receive.count, 0, $0, &sourceLength)
                     }
                 }
             }
@@ -150,20 +148,21 @@ final class ICMPPinger: @unchecked Sendable {
             // macOS delivers the IPv4 header in front of the ICMP message.
             var offset = 0
             var ttl = 0
-            if count >= 20, buffer[0] >> 4 == 4 {
-                offset = Int(buffer[0] & 0x0F) * 4
-                ttl = Int(buffer[8])
+            if count >= 20, receiveBuffer[0] >> 4 == 4 {
+                offset = Int(receiveBuffer[0] & 0x0F) * 4
+                ttl = Int(receiveBuffer[8])
             }
             guard count - offset >= 8 else { continue }
 
-            let type = buffer[offset]
+            let type = receiveBuffer[offset]
             switch type {
             case 0: // Echo Reply
                 // Concurrent pingers pick identifiers at random and two can
                 // collide; only accept replies that actually came from the host
                 // we pinged.
                 guard source.sin_addr.s_addr == address.sin_addr.s_addr,
-                      readID(buffer, at: offset), readSequence(buffer, at: offset) == sequence else { continue }
+                      readID(receiveBuffer, at: offset),
+                      readSequence(receiveBuffer, at: offset) == sequence else { continue }
                 let elapsed = DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds
                 return PingReply(
                     sequence: Int(sequence),
@@ -175,15 +174,15 @@ final class ICMPPinger: @unchecked Sendable {
             case 3, 11: // Destination Unreachable, Time Exceeded
                 // These quote the original IP header plus the first 8 bytes of our request.
                 let inner = offset + 8
-                guard count >= inner + 20 else { continue }
-                let quoted = inner + Int(buffer[inner] & 0x0F) * 4
-                guard count >= quoted + 8, buffer[quoted] == 8,
-                      readID(buffer, at: quoted), readSequence(buffer, at: quoted) == sequence
+                guard count >= inner + 20, receiveBuffer[inner] >> 4 == 4 else { continue }
+                let quoted = inner + Int(receiveBuffer[inner] & 0x0F) * 4
+                guard count >= quoted + 8, receiveBuffer[quoted] == 8,
+                      readID(receiveBuffer, at: quoted), readSequence(receiveBuffer, at: quoted) == sequence
                 else { continue }
 
                 let from = Self.string(from: source.sin_addr)
                 if type == 11 { throw PingError.timeExceeded(from: from) }
-                throw PingError.unreachable(from: from, code: buffer[offset + 1])
+                throw PingError.unreachable(from: from, code: receiveBuffer[offset + 1])
 
             default:
                 continue
@@ -246,10 +245,11 @@ final class ICMPPinger: @unchecked Sendable {
         hints.ai_socktype = SOCK_DGRAM
 
         var result: UnsafeMutablePointer<addrinfo>?
-        guard getaddrinfo(host, nil, &hints, &result) == 0, let info = result, let addr = info.pointee.ai_addr else {
+        guard getaddrinfo(host, nil, &hints, &result) == 0, let info = result else {
             throw PingError.resolveFailed(host)
         }
-        defer { freeaddrinfo(result) }
+        defer { freeaddrinfo(info) }
+        guard let addr = info.pointee.ai_addr else { throw PingError.resolveFailed(host) }
 
         return addr.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee }
     }
