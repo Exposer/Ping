@@ -174,8 +174,16 @@ private enum LossNotifier {
     /// starts. A denied prompt simply stays silent. Unbundled runs (plain
     /// `swift run`) have no notification center and skip alerts entirely.
     static func requestAuthorization() {
-        guard authorizationTask == nil, Bundle.main.bundleIdentifier != nil else { return }
+        // A cached denial is re-checked on the next request (at the next run's
+        // start, before any alert can fire): the user may have granted permission
+        // in System Settings since. A cached grant is kept, so the fast path in
+        // `post` stays synchronous; if it was revoked, delivery simply fails
+        // silently, exactly like a denial.
+        guard Bundle.main.bundleIdentifier != nil,
+              authorizationTask == nil, isAuthorized != true else { return }
+        isAuthorized = nil
         authorizationTask = Task {
+            defer { authorizationTask = nil }
             do {
                 let granted = try await UNUserNotificationCenter.current()
                     .requestAuthorization(options: [.alert, .sound])

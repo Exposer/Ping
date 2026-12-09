@@ -11,6 +11,9 @@ struct SessionView: View {
     let onSubmit: () -> Void
 
     @State private var copied = false
+    /// Identifies the latest copy, so an earlier copy's reset timer can't
+    /// clear a newer copy's checkmark early.
+    @State private var copyToken = UUID()
 
     var body: some View {
         let t = language.pick
@@ -90,7 +93,11 @@ struct SessionView: View {
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
         copied = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
+        copyToken = UUID()
+        let token = copyToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            if token == copyToken { copied = false }
+        }
     }
 
     private func saveLog() {
@@ -121,7 +128,10 @@ struct SessionView: View {
         }
         let cleaned = String(String.UnicodeScalarView(scalars))
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        return cleaned.isEmpty ? "log" : cleaned
+        // Cap the length: a pasted target longer than the filesystem's
+        // filename limit would make the save fail outright.
+        let capped = String(cleaned.prefix(50))
+        return capped.isEmpty ? "log" : capped
     }
 
     private func color(for kind: PingLine.Kind) -> Color {

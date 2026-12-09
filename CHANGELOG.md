@@ -23,6 +23,12 @@ All notable changes to this project are documented here.
   **socket 缓冲区选项不再致命** — `SO_SNDBUF`/`SO_RCVBUF` 设置失败不再导致 ping 失败，仅 `IP_TTL` 失败才报错。
 - **Checksum field zeroed before summing** — when rewriting a prebuilt request, the checksum field is cleared first, as the checksum algorithm requires.
   **校验和求和前清零** — 改写预构建的请求包时先清零校验和字段（校验和算法要求）。
+- **Malformed IP header length ignored** — echo replies whose IPv4 header length is below the 20-byte minimum are now discarded instead of being parsed at the wrong offset.
+  **忽略无效的 IP 头长度** — IPv4 头长度小于 20 字节最小值的 Echo 回包现在会被丢弃，不再错误偏移解析。
+- **Notification denial re-checked per run** — a denied notification permission is no longer cached for the app's lifetime: the next run with alerts enabled asks again, so granting permission in System Settings takes effect without restarting the app.
+  **通知拒绝状态每次运行重新检查** — 通知权限被拒绝后不再在应用生命周期内永久缓存：下次开启告警的运行会重新确认，在系统设置中授权后无需重启应用即可生效。
+- **Long export file names capped** — file names derived from very long targets are truncated, so saving a log can't fail on the filesystem's filename length limit; a repeated Copy no longer loses its checkmark to the previous copy's timer.
+  **导出文件名限长** — 过长目标派生的文件名会被截断，保存日志不再因文件系统文件名长度限制失败；重复点击复制时，勾选标记也不会被上一次复制的计时器提前清除。
 
 ### Changed / 改进
 

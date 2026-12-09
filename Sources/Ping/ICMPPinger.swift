@@ -149,7 +149,11 @@ final class ICMPPinger: @unchecked Sendable {
             var offset = 0
             var ttl = 0
             if count >= 20, receiveBuffer[0] >> 4 == 4 {
-                offset = Int(receiveBuffer[0] & 0x0F) * 4
+                let headerLength = Int(receiveBuffer[0] & 0x0F) * 4
+                // An IHL below the 20-byte minimum header is malformed; ignore
+                // the packet instead of parsing ICMP at the wrong offset.
+                guard headerLength >= 20 else { continue }
+                offset = headerLength
                 ttl = Int(receiveBuffer[8])
             }
             guard count - offset >= 8 else { continue }
