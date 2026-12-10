@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 struct PingLine: Identifiable {
@@ -106,6 +107,10 @@ final class PingViewModel: ObservableObject {
     /// Bumped by every start and stop. A session start queued for an older run
     /// must not begin pinging once Stop has been pressed.
     private var runToken = 0
+    /// Forwards each session's target edits to this model. The window reads
+    /// `target` for the tab titles and the Start button, but only observes the
+    /// view model, so without this those would not refresh while typing.
+    private var targetSubscriptions: [PingSession.ID: AnyCancellable] = [:]
 
     init() {
         addSession()
@@ -120,6 +125,11 @@ final class PingViewModel: ObservableObject {
     func addSession() {
         guard canAddSession else { return }
         let session = PingSession()
+        // Only `target`, not the whole session: forwarding every output line
+        // would re-render the window (and every tab) for each ping.
+        targetSubscriptions[session.id] = session.$target
+            .dropFirst()
+            .sink { [weak self] _ in self?.objectWillChange.send() }
         sessions.append(session)
         selectedID = session.id
     }
@@ -128,6 +138,7 @@ final class PingViewModel: ObservableObject {
         guard canRemoveSession,
               let index = sessions.firstIndex(where: { $0.id == id }) else { return }
         sessions[index].stop()
+        targetSubscriptions[id] = nil
         sessions.remove(at: index)
         if selectedID == id {
             selectedID = sessions[min(index, sessions.count - 1)].id

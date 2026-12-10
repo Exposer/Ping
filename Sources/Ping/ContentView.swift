@@ -70,7 +70,8 @@ struct ContentView: View {
 
             TabView(selection: $viewModel.selectedID) {
                 ForEach(Array(viewModel.sessions.enumerated()), id: \.element.id) { index, session in
-                    SessionView(session: session, language: language, presets: presets) {
+                    SessionView(session: session, language: language, presets: presets,
+                                isLocked: viewModel.isRunning) {
                         viewModel.start()
                     }
                         .tabItem {

@@ -30,6 +30,13 @@ All notable changes to this project are documented here.
 - **Long export file names capped** — file names derived from very long targets are truncated, so saving a log can't fail on the filesystem's filename length limit; a repeated Copy no longer loses its checkmark to the previous copy's timer.
   **导出文件名限长** — 过长目标派生的文件名会被截断，保存日志不再因文件系统文件名长度限制失败；重复点击复制时，勾选标记也不会被上一次复制的计时器提前清除。
 
+- **Start button and tab titles follow the target field** — typing a target now enables Start and renames the tab right away; the window wasn't observing the tabs' targets, so both stayed stale until something else redrew it.
+  **开始按钮和标签标题随目标输入更新** — 输入目标后「开始」按钮立即可用、标签标题立即更新；此前窗口没有监听各标签的目标，二者要等其他原因重绘才会刷新。
+- **Idle tabs locked during a run** — the target field and presets of a tab that isn't pinging (its target was empty at Start) are disabled while the run lasts, so a target entered there no longer sits idle.
+  **运行期间锁定空闲标签** — 开始时目标为空、未参与运行的标签页，其目标框和常用菜单在运行期间禁用，不会再出现输入了目标却不 ping 的情况。
+- **Stop during a slow DNS lookup** — Stop now takes effect immediately while a hostname is still resolving, instead of waiting for the lookup to finish or time out.
+  **DNS 解析缓慢时停止** — 主机名仍在解析时按停止会立即生效，不再等待解析完成或超时。
+
 ### Changed / 改进
 
 - **Prebuilt packets and buffers** — the echo request and receive buffer are built once per run instead of per packet (up to 64KB of allocation per ping before); each ping only rewrites the sequence bytes and checksum, in place.

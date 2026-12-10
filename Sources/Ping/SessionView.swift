@@ -7,6 +7,9 @@ struct SessionView: View {
     @ObservedObject var session: PingSession
     let language: Language
     let presets: [String]
+    /// True while any tab is running. A tab whose target was empty when the run
+    /// started isn't part of it, so a target entered there would sit idle.
+    let isLocked: Bool
     /// Called when the target field is submitted (Return), same as the Start button.
     let onSubmit: () -> Void
 
@@ -23,7 +26,7 @@ struct SessionView: View {
                 TextField(t("IP 或域名", "IP or hostname"), text: $session.target)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit(onSubmit)
-                    .disabled(session.isRunning)
+                    .disabled(isLocked || session.isRunning)
 
                 Menu(t("常用", "Presets")) {
                     ForEach(presets, id: \.self) { preset in
@@ -31,7 +34,7 @@ struct SessionView: View {
                     }
                 }
                 .fixedSize()
-                .disabled(session.isRunning)
+                .disabled(isLocked || session.isRunning)
 
                 Button(action: copyAll) {
                     Label(t("复制全部", "Copy all"),

@@ -51,17 +51,15 @@ final class PingSession: ObservableObject, Identifiable {
     private func run(host: String, limit: Int?, options: PingOptions) async {
         let pinger: ICMPPinger
         do {
-            pinger = try await Task.detached {
-                try ICMPPinger(host: host, ttl: options.ttl, payloadSize: options.payloadSize)
-            }.value
+            pinger = try await makePinger(host: host, options: options)
+        } catch is CancellationError {
+            // Stopped before anything was sent: no PING header, no summary.
+            return
         } catch {
             append(.failure) { describe(error, in: $0) }
             return
         }
 
-        // Resolving a hostname can block for seconds and ignore cancellation; if Stop
-        // arrived while that was happening, don't print a PING header for a run that
-        // never sent anything.
         if Task.isCancelled { return }
 
         // Ask for notification permission before the first alert can fire, not when
@@ -134,6 +132,27 @@ final class PingSession: ObservableObject, Identifiable {
 
         alertTask?.cancel()
         appendSummary(host: host)
+    }
+
+    /// Creates the pinger off the main thread. Resolving a hostname
+    /// (`getaddrinfo`) can block for many seconds and can't be interrupted, so
+    /// on Stop this returns at once with `CancellationError` and lets the
+    /// resolve finish in the background, its result discarded. Otherwise Stop
+    /// would appear to do nothing until DNS gave up.
+    private func makePinger(host: String, options: PingOptions) async throws -> ICMPPinger {
+        let gate = ResumeOnce<ICMPPinger>()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                gate.install(continuation)
+                DispatchQueue.global(qos: .userInitiated).async {
+                    gate.resume(with: Result {
+                        try ICMPPinger(host: host, ttl: options.ttl, payloadSize: options.payloadSize)
+                    })
+                }
+            }
+        } onCancel: {
+            gate.resume(with: .failure(CancellationError()))
+        }
     }
 
     private func appendSummary(host: String) {
@@ -217,6 +236,44 @@ private enum LossNotifier {
             guard await authorizationTask.value, !Task.isCancelled else { return }
             try? await center.add(request)
         }
+    }
+}
+
+/// Resumes a continuation exactly once, whichever comes first: the result or a
+/// cancellation. Cancellation can also arrive before the continuation exists
+/// (the task was already cancelled); the result is then held until `install`.
+private final class ResumeOnce<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Value, Error>?
+    private var pending: Result<Value, Error>?
+    private var finished = false
+
+    func install(_ continuation: CheckedContinuation<Value, Error>) {
+        lock.lock()
+        if let pending {
+            finished = true
+            self.pending = nil
+            lock.unlock()
+            continuation.resume(with: pending)
+            return
+        }
+        self.continuation = continuation
+        lock.unlock()
+    }
+
+    func resume(with result: Result<Value, Error>) {
+        lock.lock()
+        guard !finished else { lock.unlock(); return }
+        guard let continuation else {
+            // Not installed yet: keep the first outcome for `install`.
+            if pending == nil { pending = result }
+            lock.unlock()
+            return
+        }
+        finished = true
+        self.continuation = nil
+        lock.unlock()
+        continuation.resume(with: result)
     }
 }
 
