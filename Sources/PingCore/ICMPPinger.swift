@@ -5,6 +5,11 @@ import Glibc
 #endif
 import Foundation
 
+// RFC 3542 constants: <netinet6/in6.h> hides these behind __APPLE_USE_RFC_3542,
+// which SwiftPM does not define, so Swift cannot see them. Values from the macOS SDK.
+private let ipv6RecvHopLimitOpt: Int32 = 37  // IPV6_RECVHOPLIMIT
+private let ipv6HopLimitCmsg: Int32 = 47     // IPV6_3542HOPLIMIT (IPV6_HOPLIMIT)
+
 public struct PingReply {
     public let sequence: Int
     public let bytes: Int
@@ -142,7 +147,7 @@ public final class ICMPPinger: @unchecked Sendable {
                 // report it. Best effort: failure here must not kill the socket.
                 if ok {
                     var recvHops: Int32 = 1
-                    setsockopt(fd, IPPROTO_IPV6, IPV6_RECVHOPLIMIT, &recvHops,
+                    setsockopt(fd, IPPROTO_IPV6, ipv6RecvHopLimitOpt, &recvHops,
                                socklen_t(MemoryLayout<Int32>.size))
                 }
             } else {
@@ -467,7 +472,7 @@ public final class ICMPPinger: @unchecked Sendable {
             let header = control.withUnsafeBytes { $0.load(fromByteOffset: offset, as: cmsghdr.self) }
             let len = Int(header.cmsg_len)
             guard len >= MemoryLayout<cmsghdr>.size, offset + len <= length else { break }
-            if header.cmsg_level == IPPROTO_IPV6 && header.cmsg_type == IPV6_HOPLIMIT {
+            if header.cmsg_level == IPPROTO_IPV6 && header.cmsg_type == ipv6HopLimitCmsg {
                 let dataOffset = offset + ((MemoryLayout<cmsghdr>.size + 7) & ~7)
                 guard dataOffset + MemoryLayout<Int32>.size <= offset + len else { return nil }
                 let value = control.withUnsafeBytes { $0.load(fromByteOffset: dataOffset, as: Int32.self) }
