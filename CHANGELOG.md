@@ -5,7 +5,38 @@ All notable changes to this project are documented here.
 
 ## [Unreleased] / 未发布
 
+### Added / 新增
+
+- **IPv6 support** — hosts are now resolved with `getaddrinfo(AF_UNSPEC)` and each returned address is tried in turn, so IPv6-only hosts and `::1` work. ICMPv6 Echo Request/Reply, Destination Unreachable, Packet Too Big and Time Exceeded are parsed, with the hop limit reported when the kernel supplies it via ancillary data; otherwise the `ttl=` segment is omitted instead of printing a misleading 0. IPv6 payloads are capped at 65,487 bytes.
+  **IPv6 支持** — 主机改用 `getaddrinfo(AF_UNSPEC)` 解析，返回的每个地址依次尝试，纯 IPv6 主机和 `::1` 都能 ping。解析 ICMPv6 的 Echo、不可达、Packet Too Big、TTL 耗尽，hop limit 能从内核拿到就显示，拿不到就省略 `ttl=`，不打印误导性的 0。IPv6 包大小上限 65,487 字节。
+- **Unit tests** — `PingCore` is now a library target with `Tests/PingCoreTests`: checksum vectors, echo-request building, `PingStats`, option clamping, and IPv4/IPv6 reply and error parsing. Run with `swift test`.
+  **单测** — `PingCore` 拆成可测试的库目标，新增 `Tests/PingCoreTests`：校验和、请求包构造、`PingStats`、选项 clamp、IPv4/IPv6 回包和错误解析。用 `swift test` 运行。
+
 ### Fixed / 修复
+
+- **Loss alert needs a minimum sample** — alerts now wait until at least 10 packets have been sent, so 1 sent / 1 lost (100%) no longer fires even a 50% threshold on the first packet.
+  **丢包告警加最小样本** — 告警至少发满 10 个包后才判断，1 发 1 丢（100%）不会再在第一个包就触发 50% 的阈值。
+- **Removing a tab while running** — removing a tab is now disabled during a run, matching add: previously a tab could be removed mid-run while the run group was still waiting for its session.
+  **运行中禁用删标签页** — 删标签页在运行中也被禁用，与加标签页一致；此前运行中删 tab 会在运行组还在等该会话时停掉它。
+- **Partial sends report correctly** — a `sendto` returning -1 and a partial send (0..<count) are now distinguished: the partial case no longer reports a stale `errno` (possibly 0 / "Success") as the cause.
+  **部分发送报错修正** — `sendto` 返回 -1 和部分发送（0..<count）现在区分处理：部分发送不再把可能已过期甚至为 0 的 `errno` 当成原因报出来。
+- **Option inputs clamp live** — values above the maximum are clamped as soon as they are typed, and values below the minimum on submit, so the field no longer shows a value the run will silently clamp at Start. Clamping the minimum live is deliberately deferred: it would break typing "0.5" (the intermediate "0" is below the 0.1 minimum).
+  **选项输入实时 clamp** — 超出上限的值输入时立即 clamp，低于下限的值在提交时 clamp，输入框不再显示一个开始时才会被悄悄改掉的值。下限不在输入时 clamp 是有意的：那样会破坏 "0.5" 的输入（中间的 "0" 低于 0.1 的下限）。
+- **Auto-scroll no longer steals the view** — scrolling up to read history pauses auto-scroll; a "回到最新" button appears, and scrolling back to the bottom (or tapping it) resumes following.
+  **自动滚动不再抢夺视图** — 往上翻历史时自动滚动暂停，出现「回到最新」按钮；滚回底部或点按钮后恢复跟随。
+- **Line trimming is amortised** — output lines are now trimmed 256 at a time instead of one per ping, so `removeFirst` no longer shifts the whole array on every packet in continuous mode.
+  **行数清理分批进行** — 输出行改为每次清理 256 行，而不是每包清理 1 行，连续模式下不再每包都搬移整个数组。
+- **Thread-safe timestamps** — exported-line timestamps now go through a locked shared `DateFormatter` instead of sharing an unguarded one.
+  **时间戳线程安全** — 导出行的时间戳改走带锁的共享 `DateFormatter`，不再无保护地共享。
+- **Single version source** — version and bundle id now live only in `Sources/PingCore/AppVersion.swift` (1.3.0 / build 4); `build_app.sh` reads them from there to generate `Info.plist`, instead of hardcoding 1.2 / 3 in the script. The bundle id is still the `com.example.Ping` placeholder and must be replaced before distribution.
+  **版本单一来源** — 版本和 bundle id 只在 `Sources/PingCore/AppVersion.swift` 里（1.3.0 / build 4），`build_app.sh` 从那里读出生成 `Info.plist`，不再在脚本里硬编码 1.2 / 3。bundle id 仍是 `com.example.Ping` 占位符，分发前需要替换。
+
+### Changed / 改进
+
+- **StdDev is documented as population stddev** — `PingStats.rtt.stddev` divides variance by n, not n-1, matching the system `ping` column; the doc comment now says so explicitly.
+  **标准差注明为总体标准差** — `PingStats.rtt.stddev` 的方差除以 n 而非 n-1，与系统 `ping` 的口径一致，注释里现在明确写了这一点。
+- **`PingCore` library split** — non-UI logic moved to `Sources/PingCore` (library target), UI stays in `Sources/Ping` (executable target). UI files import it only under `#if SWIFT_PACKAGE`; `build_app.sh` still compiles all sources together with `swiftc`, where the import is skipped.
+  **拆出 `PingCore` 库** — 非 UI 逻辑移到 `Sources/PingCore`（库目标），UI 留在 `Sources/Ping`（可执行目标）。UI 文件只在 `#if SWIFT_PACKAGE` 下 import 它；`build_app.sh` 仍用 `swiftc` 把所有源文件一起编译，此时 import 会被跳过。
 
 - **Stop right after Start** — a Stop pressed before the queued sessions had started no longer gets lost, so the run no longer begins pinging after it (or after its tab was closed). Sessions now start only for the run that is still current.
   **启动瞬间点停止** — 队列中的会话还没开始时就按下的停止不再丢失：运行不会再在停止（或关闭该标签页）之后开始 ping。会话只为仍然有效的运行启动。

@@ -1,4 +1,7 @@
 import SwiftUI
+#if SWIFT_PACKAGE
+import PingCore
+#endif
 
 /// Live counters and round-trip statistics shown along the bottom of the window.
 struct StatusBar: View {

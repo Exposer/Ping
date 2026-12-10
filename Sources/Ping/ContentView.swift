@@ -1,11 +1,14 @@
 import SwiftUI
+#if SWIFT_PACKAGE
+import PingCore
+#endif
 
 struct ContentView: View {
     @StateObject private var viewModel = PingViewModel()
     @AppStorage("appearance") private var appearance: Appearance = .system
     @AppStorage(Language.storageKey) private var language: Language = .systemDefault
 
-    private let presets = ["1.1.1.1", "8.8.8.8", "apple.com", "google.com", "127.0.0.1"]
+    private let presets = ["1.1.1.1", "8.8.8.8", "apple.com", "google.com", "127.0.0.1", "::1"]
 
     var body: some View {
         let t = language.pick
@@ -61,8 +64,8 @@ struct ContentView: View {
                 GridRow {
                     optionField(t("告警丢包率", "Alert loss"), value: $viewModel.options.alertLossPercent,
                                 in: 0...100, step: 5, unit: "%",
-                                help: t("丢包率达到此百分比时发送系统通知（每次运行最多一次），0 表示关闭",
-                                        "Send a system notification when loss reaches this percentage (once per run); 0 disables alerts"))
+                                help: t("丢包率达到此百分比时发送系统通知（每次运行最多一次，至少发满 10 个包后才判断），0 表示关闭",
+                                        "Send a system notification when loss reaches this percentage (once per run, only after at least 10 packets); 0 disables alerts"))
                     Spacer()
                 }
             }
@@ -128,6 +131,12 @@ struct ContentView: View {
         .onChange(of: appearance) { $0.apply() }
     }
 
+    // Live clamping, without breaking typing: values above the maximum are
+    // clamped as soon as they are typed (the final value can only be the
+    // maximum anyway), while values below the minimum are clamped on submit.
+    // Clamping the minimum live would break typing "0.5": the intermediate
+    // "0" is below the 0.1 minimum and would be rewritten to "0.1" first.
+    // `start()` still clamps everything as a final safety net.
     private func optionField(_ title: String, value: Binding<Int>, in range: ClosedRange<Int>,
                              step: Int, unit: String, help: String) -> some View {
         HStack(spacing: 4) {
@@ -137,6 +146,10 @@ struct ContentView: View {
                 .labelsHidden()
                 .multilineTextAlignment(.trailing)
                 .frame(width: 70)
+                .onChange(of: value.wrappedValue) { newValue in
+                    if newValue > range.upperBound { value.wrappedValue = range.upperBound }
+                }
+                .onSubmit { value.wrappedValue = min(max(value.wrappedValue, range.lowerBound), range.upperBound) }
             Stepper(title, value: value, in: range, step: step)
                 .labelsHidden()
             Text(unit)
@@ -155,6 +168,10 @@ struct ContentView: View {
                 .labelsHidden()
                 .multilineTextAlignment(.trailing)
                 .frame(width: 70)
+                .onChange(of: value.wrappedValue) { newValue in
+                    if newValue > range.upperBound { value.wrappedValue = range.upperBound }
+                }
+                .onSubmit { value.wrappedValue = min(max(value.wrappedValue, range.lowerBound), range.upperBound) }
             Stepper(title, value: value, in: range, step: step)
                 .labelsHidden()
             Text(unit)

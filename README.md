@@ -2,15 +2,15 @@
 
 A minimal native macOS ping app written in SwiftUI. 一个用 SwiftUI 编写的极简 macOS Ping 工具。
 
-It sends real ICMP echo requests through an unprivileged datagram socket, so it needs no root and no extra permissions.
+It sends real ICMP echo requests through an unprivileged datagram socket, so it needs no root and no extra permissions. IPv4 and IPv6 are both supported: a hostname is resolved with `getaddrinfo(AF_UNSPEC)` and each returned address is tried in turn; IPv6 replies report the hop limit when the kernel supplies it, otherwise the `ttl=` segment is omitted.
 
 ## Features / 功能
 
-- Real ICMP ping with round-trip time, TTL and reply size per packet
+- Real ICMP ping (IPv4 and IPv6) with round-trip time, TTL and reply size per packet
 - Multiple targets at once: one tab per target, each with its own output and stats
 - Fixed count (1–100) or continuous (∞) mode, shared across all tabs
 - Adjustable packet size, TTL, timeout and send interval
-- Loss alert: system notification when packet loss crosses a threshold
+- Loss alert: system notification when packet loss crosses a threshold (only after at least 10 packets, so the first packet alone cannot trigger it)
 - Export per-tab output: copy all to clipboard or save to a text file
 - Reports "Time Exceeded" and "Unreachable" errors
 - Status bar: Sent, Received, Lost, Loss %, Min / Avg / Max / StdDev
@@ -32,7 +32,9 @@ It sends real ICMP echo requests through an unprivileged datagram socket, so it 
 
 The script compiles with `swiftc` directly and ad-hoc signs the bundle. On first launch of a copy downloaded from elsewhere, right-click the app and choose Open.
 
-If your toolchain has a working SwiftPM, `swift run` also works.
+If your toolchain has a working SwiftPM, `swift run` also works, and `swift test` runs the unit tests in `Tests/PingCoreTests` (checksum, statistics, ICMPv4/v6 parsing, option clamping).
+
+Version and bundle id live in one place only: `Sources/PingCore/AppVersion.swift`. `build_app.sh` reads them from there to generate `Info.plist`; change them there, nowhere else. The bundle id there is still the `com.example.Ping` placeholder: replace it with your own identifier before distributing the app.
 
 ## App icon / 图标
 
@@ -46,13 +48,16 @@ swift Icon/make_icon.swift
 
 | Path | Purpose |
 | --- | --- |
-| `Sources/Ping/ICMPPinger.swift` | ICMP socket, packet building and parsing |
-| `Sources/Ping/PingSession.swift` | One target's ping loop, output lines and stats |
-| `Sources/Ping/PingViewModel.swift` | Tab management, shared options, statistics |
+| `Sources/PingCore/ICMPPinger.swift` | ICMP/ICMPv6 socket, packet building and parsing |
+| `Sources/PingCore/PingSession.swift` | One target's ping loop, output lines and stats |
+| `Sources/PingCore/PingViewModel.swift` | Tab management, shared options, statistics |
+| `Sources/PingCore/Language.swift` | 中文/English selection |
+| `Sources/PingCore/AppVersion.swift` | Single source of truth for version and bundle id |
 | `Sources/Ping/ContentView.swift` | Main window |
 | `Sources/Ping/SessionView.swift` | One target tab: target field, output, stats bar |
 | `Sources/Ping/StatusBar.swift` | Bottom statistics bar |
-| `Sources/Ping/Language.swift`, `Appearance.swift` | Language and color scheme |
+| `Sources/Ping/Appearance.swift` | Light/dark/system appearance |
+| `Tests/PingCoreTests/` | Unit tests for PingCore |
 | `Icon/` | Icon generator and generated assets |
 
 ## License

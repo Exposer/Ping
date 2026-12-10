@@ -1,4 +1,7 @@
 import AppKit
+#if SWIFT_PACKAGE
+import PingCore
+#endif
 
 enum Appearance: String, CaseIterable, Identifiable {
     case system, light, dark

@@ -1,6 +1,9 @@
 import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
+#if SWIFT_PACKAGE
+import PingCore
+#endif
 
 /// One target tab: target field, output lines, and its own statistics bar.
 struct SessionView: View {
@@ -17,6 +20,11 @@ struct SessionView: View {
     /// Identifies the latest copy, so an earlier copy's reset timer can't
     /// clear a newer copy's checkmark early.
     @State private var copyToken = UUID()
+    /// Whether to keep scrolling to the latest line. The bottom sentinel
+    /// below sets this: it is visible only while the user is at the bottom,
+    /// so scrolling up to read history pauses auto-scroll, and scrolling
+    /// back down (or tapping "回到最新") resumes it.
+    @State private var followLatest = true
 
     var body: some View {
         let t = language.pick
@@ -51,19 +59,44 @@ struct SessionView: View {
             }
 
             ScrollViewReader { proxy in
-                List(session.lines) { line in
-                    Text(line.text(language))
-                        .font(.system(.body, design: .monospaced))
-                        .foregroundStyle(color(for: line.kind))
-                        .textSelection(.enabled)
-                        .id(line.id)
-                }
-                // Observe the last line's id, not the count: once `lines` hits its
-                // cap the count stops changing, so a count-based trigger would stop
-                // auto-scrolling in long continuous runs.
-                .onChange(of: session.lines.last?.id) { _ in
-                    if let last = session.lines.last {
+                ZStack(alignment: .bottomTrailing) {
+                    List {
+                        ForEach(session.lines) { line in
+                            Text(line.text(language))
+                                .font(.system(.body, design: .monospaced))
+                                .foregroundStyle(color(for: line.kind))
+                                .textSelection(.enabled)
+                                .id(line.id)
+                        }
+                        // Bottom sentinel: visible only at the bottom of the
+                        // list, so its appearance tracks whether the user is
+                        // following the latest output.
+                        Color.clear
+                            .frame(height: 1)
+                            .id("bottom")
+                            .onAppear { followLatest = true }
+                            .onDisappear { followLatest = false }
+                    }
+                    // Observe the last line's id, not the count: once `lines` hits its
+                    // cap the count stops changing, so a count-based trigger would stop
+                    // auto-scrolling in long continuous runs.
+                    .onChange(of: session.lines.last?.id) { _ in
+                        guard followLatest, let last = session.lines.last else { return }
                         proxy.scrollTo(last.id, anchor: .bottom)
+                    }
+
+                    if !followLatest, !session.lines.isEmpty {
+                        Button(t("回到最新", "Jump to latest")) {
+                            followLatest = true
+                            if let last = session.lines.last {
+                                proxy.scrollTo(last.id, anchor: .bottom)
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(.bar)
+                        .clipShape(Capsule())
+                        .padding(12)
                     }
                 }
             }
