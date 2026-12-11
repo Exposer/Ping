@@ -16,14 +16,14 @@ final class PingCoreTests: XCTestCase {
     }
 
     func testChecksumOfValidPacketIsZero() {
-        let packet = ICMPPinger.makeEchoRequest(identifier: 0x1234, sequence: 1, payloadSize: 4)
+        let packet = ICMPPinger.makeEchoRequest(identifier: 0x1234, sequence: 1, payloadSize: 4).packet
         XCTAssertEqual(ICMPPinger.checksum(packet), 0)
     }
 
     // MARK: - Echo request building
 
     func testMakeEchoRequestIPv4() {
-        let packet = ICMPPinger.makeEchoRequest(identifier: 0x1234, sequence: 0x0007, payloadSize: 4)
+        let packet = ICMPPinger.makeEchoRequest(identifier: 0x1234, sequence: 0x0007, payloadSize: 4).packet
         XCTAssertEqual(packet.count, 12)
         XCTAssertEqual(packet[0], 8) // Echo Request
         XCTAssertEqual(packet[1], 0)
@@ -36,7 +36,7 @@ final class PingCoreTests: XCTestCase {
     }
 
     func testMakeEchoRequestIPv6LeavesChecksumZero() {
-        let packet = ICMPPinger.makeEchoRequest(identifier: 0x1234, sequence: 1, payloadSize: 4, isIPv6: true)
+        let packet = ICMPPinger.makeEchoRequest(identifier: 0x1234, sequence: 1, payloadSize: 4, isIPv6: true).packet
         XCTAssertEqual(packet[0], 128) // ICMPv6 Echo Request
         XCTAssertEqual(packet[2], 0)
         XCTAssertEqual(packet[3], 0)
@@ -44,7 +44,7 @@ final class PingCoreTests: XCTestCase {
 
     func testReadSequence() throws {
         let pinger = try ICMPPinger(host: "127.0.0.1", ttl: 64, payloadSize: 56)
-        let packet = ICMPPinger.makeEchoRequest(identifier: 1, sequence: 0xABCD, payloadSize: 0)
+        let packet = ICMPPinger.makeEchoRequest(identifier: 1, sequence: 0xABCD, payloadSize: 0).packet
         XCTAssertEqual(pinger.readSequence(packet, at: 0), 0xABCD)
     }
 

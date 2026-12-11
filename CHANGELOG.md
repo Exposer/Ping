@@ -33,6 +33,10 @@ All notable changes to this project are documented here.
 
 ### Changed / 改进
 
+- **O(1) checksums per ping** — only the sequence word changes between pings of one run, so each IPv4 packet's checksum is now an adjustment of a word sum computed once at init instead of re-summing the whole payload every time (up to 64KB per ping before).
+  **每包校验和 O(1)** — 一次运行中只有 sequence 字变化，每个 IPv4 包的校验和改为对初始化时算好的字和做增量调整，不再每包重新求和（此前每包最多重算 64KB）。
+- **Numerically stable statistics** — the running average and standard deviation now use Welford's method instead of subtracting two large sums of squares, keeping stddev accurate over long continuous runs.
+  **数值稳定的统计** — 平均值与标准差改用 Welford 方法，不再用两个大数相减，长时间连续运行的标准差保持精确。
 - **StdDev is documented as population stddev** — `PingStats.rtt.stddev` divides variance by n, not n-1, matching the system `ping` column; the doc comment now says so explicitly.
   **标准差注明为总体标准差** — `PingStats.rtt.stddev` 的方差除以 n 而非 n-1，与系统 `ping` 的口径一致，注释里现在明确写了这一点。
 - **`PingCore` library split** — non-UI logic moved to `Sources/PingCore` (library target), UI stays in `Sources/Ping` (executable target). UI files import it only under `#if SWIFT_PACKAGE`; `build_app.sh` still compiles all sources together with `swiftc`, where the import is skipped.

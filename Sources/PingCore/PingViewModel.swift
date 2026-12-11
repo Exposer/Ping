@@ -35,7 +35,7 @@ public struct PingLine: Identifiable {
     }()
 }
 
-public struct PingOptions {
+public struct PingOptions: Sendable {
     public static let payloadSizeRange = 0...ICMPPinger.maxPayloadSize
     public static let ttlRange = 1...255
     public static let timeoutRange: ClosedRange<Double> = 0.1...60
@@ -77,8 +77,12 @@ public struct PingStats {
     public private(set) var received = 0
     public private(set) var min = Double.infinity
     public private(set) var max = 0.0
-    private var sum = 0.0
-    private var sumOfSquares = 0.0
+    /// Running mean, maintained by Welford's method.
+    private var mean = 0.0
+    /// Welford's M2 accumulator: sum of squared deviations from the running
+    /// mean. Kept instead of a sum of squares, whose difference of two large
+    /// numbers loses precision over long continuous runs.
+    private var m2 = 0.0
 
     public init() {}
 
@@ -95,10 +99,8 @@ public struct PingStats {
     /// `ping`. Do not compare it directly with a sample standard deviation.
     public var rtt: (min: Double, avg: Double, max: Double, stddev: Double)? {
         guard received > 0 else { return nil }
-        let n = Double(received)
-        let avg = sum / n
-        let variance = Swift.max(0, sumOfSquares / n - avg * avg)
-        return (min, avg, max, variance.squareRoot())
+        let variance = Swift.max(0, m2 / Double(received))
+        return (min, mean, max, variance.squareRoot())
     }
 
     public mutating func addReply(_ rtt: Double) {
@@ -106,8 +108,9 @@ public struct PingStats {
         received += 1
         min = Swift.min(min, rtt)
         max = Swift.max(max, rtt)
-        sum += rtt
-        sumOfSquares += rtt * rtt
+        let delta = rtt - mean
+        mean += delta / Double(received)
+        m2 += delta * (rtt - mean)
     }
 
     public mutating func addLoss() {

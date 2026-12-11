@@ -116,6 +116,12 @@ public final class ICMPPinger: @unchecked Sendable {
     /// For IPv6 the checksum stays zero: the kernel fills the ICMPv6
     /// pseudo-header checksum for SOCK_DGRAM sockets.
     var request: [UInt8]
+    /// Sum of all 16-bit words of `request` with sequence zeroed and the
+    /// checksum field zeroed, computed once at init (zero for IPv6, whose
+    /// checksum the kernel fills in). Only the sequence word changes between
+    /// pings of a run, so each IPv4 checksum is an O(1) adjustment of this
+    /// sum instead of re-summing up to 64KB of payload per packet.
+    private var baseSum: UInt32
     /// Reused receive buffer: largest reply plus room for the IP header.
     var receiveBuffer: [UInt8]
 
@@ -178,8 +184,10 @@ public final class ICMPPinger: @unchecked Sendable {
         self.fd = chosenFd
         self.ipAddress = Self.string(from: chosen)
 
-        request = Self.makeEchoRequest(identifier: identifier, sequence: 0,
-                                       payloadSize: payloadSize, isIPv6: chosen.isIPv6)
+        let built = Self.makeEchoRequest(identifier: identifier, sequence: 0,
+                                         payloadSize: payloadSize, isIPv6: chosen.isIPv6)
+        request = built.packet
+        baseSum = built.baseSum
         receiveBuffer = [UInt8](repeating: 0, count: 8 + payloadSize + 60)
     }
 
@@ -197,7 +205,7 @@ public final class ICMPPinger: @unchecked Sendable {
             request[3] = 0 // The checksum field must be zero while summing.
             request[6] = UInt8(sequence >> 8)
             request[7] = UInt8(sequence & 0xFF)
-            let sum = Self.checksum(request)
+            let sum = Self.fold(baseSum &+ UInt32(sequence))
             request[2] = UInt8(sum >> 8)
             request[3] = UInt8(sum & 0xFF)
         }
@@ -501,7 +509,7 @@ public final class ICMPPinger: @unchecked Sendable {
     }
 
     static func makeEchoRequest(identifier: UInt16, sequence: UInt16,
-                                payloadSize: Int, isIPv6: Bool = false) -> [UInt8] {
+                                 payloadSize: Int, isIPv6: Bool = false) -> (packet: [UInt8], baseSum: UInt32) {
         var packet = [UInt8](repeating: 0, count: 8 + payloadSize)
         packet[0] = isIPv6 ? 128 : 8 // Echo Request
         packet[4] = UInt8(identifier >> 8)
@@ -513,15 +521,19 @@ public final class ICMPPinger: @unchecked Sendable {
         }
         if isIPv6 {
             // Checksum stays zero; the kernel fills it (see above).
-            return packet
+            return (packet, 0)
         }
-        let sum = Self.checksum(packet)
+        // Summed before the checksum field is written, which is what lets
+        // `ping` adjust it by the sequence word alone later on.
+        let baseSum = Self.wordSum(packet)
+        let sum = Self.fold(baseSum)
         packet[2] = UInt8(sum >> 8)
         packet[3] = UInt8(sum & 0xFF)
-        return packet
+        return (packet, baseSum)
     }
 
-    static func checksum(_ data: [UInt8]) -> UInt16 {
+    /// Unfolded sum of all 16-bit big-endian words of `data`.
+    static func wordSum(_ data: [UInt8]) -> UInt32 {
         var sum: UInt32 = 0
         var i = 0
         while i + 1 < data.count {
@@ -531,10 +543,20 @@ public final class ICMPPinger: @unchecked Sendable {
         if i < data.count {
             sum += UInt32(data[i]) << 8
         }
+        return sum
+    }
+
+    /// Folds a word sum into the final ones-complement checksum.
+    static func fold(_ value: UInt32) -> UInt16 {
+        var sum = value
         while sum >> 16 != 0 {
             sum = (sum & 0xFFFF) + (sum >> 16)
         }
         return ~UInt16(sum)
+    }
+
+    static func checksum(_ data: [UInt8]) -> UInt16 {
+        fold(wordSum(data))
     }
 
     static func string(from address: in_addr) -> String {
