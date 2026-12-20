@@ -81,16 +81,16 @@ struct SessionView: View {
                     // cap the count stops changing, so a count-based trigger would stop
                     // auto-scrolling in long continuous runs.
                     .onChange(of: session.lines.last?.id) { _ in
-                        guard followLatest, let last = session.lines.last else { return }
-                        proxy.scrollTo(last.id, anchor: .bottom)
+                        guard followLatest, !session.lines.isEmpty else { return }
+                        // 滚到最后一行下方的底部标记。滚到最后一行本身会把标记留在可见区域外,
+                        // 标记消失后 followLatest 变成 false,之后的输出就不再跟随。
+                        proxy.scrollTo("bottom", anchor: .bottom)
                     }
 
                     if !followLatest, !session.lines.isEmpty {
                         Button(t("回到最新", "Jump to latest")) {
                             followLatest = true
-                            if let last = session.lines.last {
-                                proxy.scrollTo(last.id, anchor: .bottom)
-                            }
+                            proxy.scrollTo("bottom", anchor: .bottom)
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)

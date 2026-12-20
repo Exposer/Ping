@@ -5,6 +5,11 @@ All notable changes to this project are documented here.
 
 ## [Unreleased] / 未发布
 
+### Fixed / 修复
+
+- **Auto-scroll follows the bottom** — new output scrolls to the bottom marker, so following the latest output continues during a run.
+  **自动滚动跟随到底部** — 新输出滚动到底部标记,运行过程中会继续跟随最新输出。
+
 ### Added / 新增
 
 - **IPv6 support** — hosts are now resolved with `getaddrinfo(AF_UNSPEC)` and each returned address is tried in turn, so IPv6-only hosts and `::1` work. ICMPv6 Echo Request/Reply, Destination Unreachable, Packet Too Big and Time Exceeded are parsed, with the hop limit reported when the kernel supplies it via ancillary data; otherwise the `ttl=` segment is omitted instead of printing a misleading 0. IPv6 payloads are capped at 65,487 bytes.
